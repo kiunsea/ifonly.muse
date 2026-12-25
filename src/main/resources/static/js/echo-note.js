@@ -25,23 +25,21 @@ async function hnCreate() {
         document.getElementById('hnRecipientEmail').value = '';
         document.getElementById('hnOriginalMessage').value = '';
 
-        // C 도입 — 자동 preview: 보관 직후 가공본 받아 인라인 카드 (정보 모드) 에 표시.
+        // C 도입 — 자동 preview: 보관 직후 가공본 받아 인라인 카드 (정보 모드) 에 표시. 실패하면 실패 안내를 표시.
         // [이대로 보관] / [다시 시도] 는 hide, [닫기] 만 노출. [닫기] 가 reload 트리거.
         const savedId = res.data && res.data.id;
-        let autoPreviewShown = false;
         if (savedId) {
+            let previewText = null;
             try {
                 const previewRes = await hnPost(`${HN_API}/${savedId}/preview`, {});
                 if (previewRes.success) {
-                    const text = (previewRes.data && previewRes.data.aiGeneratedMessage) || '';
-                    hnShowAutoPreviewCard(text);
-                    autoPreviewShown = true;
+                    previewText = (previewRes.data && previewRes.data.aiGeneratedMessage) || '';
                 }
             } catch (e) {
                 console.warn('auto preview failed:', e);
             }
-        }
-        if (!autoPreviewShown) {
+            hnShowAutoPreviewCard(previewText);
+        } else {
             setTimeout(() => window.location.reload(), 700);
         }
     } catch (e) {
@@ -51,22 +49,20 @@ async function hnCreate() {
     }
 }
 
-// 자동 preview 카드 표시 — 정보 모드 (액션 버튼 단순화).
+// 미리보기 카드 내용 채우기. 실패면 가공본 칸을 숨기고 실패 배너만 보인다.
+function hnFillPreviewCard(text, failed, reason) {
+    document.getElementById('hnPreviewText').value = failed ? '' : (text || '');
+    document.getElementById('hnPreviewTextGroup').classList.toggle('hidden', failed);
+    document.getElementById('hnPreviewWarn').classList.toggle('hidden', !failed);
+    document.getElementById('hnPreviewWarnReason').textContent = (failed && reason)
+        ? (HN_I18N.previewInlineFallbackReason || ' (사유: ') + reason + (HN_I18N.previewInlineFallbackReasonSuffix || ')')
+        : '';
+}
+
+// 자동 preview 카드 표시 — 정보 모드 (액션 버튼 단순화). text 가 null 이면 가공본을 만들지 못한 것.
 function hnShowAutoPreviewCard(text) {
     const card = document.getElementById('hnPreviewCard');
-    const warn = document.getElementById('hnPreviewWarn');
-    const warnReason = document.getElementById('hnPreviewWarnReason');
-    const textArea = document.getElementById('hnPreviewText');
-    textArea.value = text || '';
-    // stub heuristic — saved preview 응답엔 stubFallback 플래그가 없어서 텍스트의 prefix 로 추정.
-    // EchoNotePreviewGenerator.stubFallback 의 한·영·일 prefix 모두 "[stub" 로 시작.
-    if (text && text.trimStart().startsWith('[stub')) {
-        warn.classList.remove('hidden');
-        warnReason.textContent = '';
-    } else {
-        warn.classList.add('hidden');
-        warnReason.textContent = '';
-    }
+    hnFillPreviewCard(text, text === null, null);
     // 정보 모드 — [이대로 보관] hide, [다시 시도] hide. [닫기] 가 reload trigger.
     card.dataset.mode = 'auto';
     const acceptBtn = card.querySelector('button[onclick="hnAcceptPreview()"]');
@@ -92,25 +88,11 @@ async function hnPreviewOnly() {
     const btn = document.getElementById('hnBtnPreview');
     hnSetLoading(btn, true);
     const card = document.getElementById('hnPreviewCard');
-    const warn = document.getElementById('hnPreviewWarn');
-    const warnReason = document.getElementById('hnPreviewWarnReason');
-    const text = document.getElementById('hnPreviewText');
 
     try {
         const res = await hnPost(`${HN_API}/preview-only`, { originalMessage: message, locale: HN_LOCALE });
         if (res.success) {
-            text.value = res.preview || '';
-            if (res.stubFallback) {
-                warn.classList.remove('hidden');
-                if (res.fallbackReason) {
-                    warnReason.textContent = (HN_I18N.previewInlineFallbackReason || ' (사유: ') + res.fallbackReason + (HN_I18N.previewInlineFallbackReasonSuffix || ')');
-                } else {
-                    warnReason.textContent = '';
-                }
-            } else {
-                warn.classList.add('hidden');
-                warnReason.textContent = '';
-            }
+            hnFillPreviewCard(res.preview, !!res.failed, res.failureReason);
             card.classList.remove('hidden');
             card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         } else {
@@ -154,7 +136,7 @@ async function hnGeneratePreview(id) {
             hnShowResult(true, HN_I18N.previewGenerated);
             setTimeout(() => window.location.reload(), 700);
         } else {
-            hnShowResult(false, HN_I18N.errorPrefix + (res.message || ''));
+            hnShowResult(false, hnErrorText(res));
         }
     } catch (e) {
         hnShowResult(false, HN_I18N.errorPrefix + e.message);
@@ -280,6 +262,16 @@ async function hnPost(url, body) {
     return await res.json();
 }
 
+// 서버가 사유 코드를 주면 화면 언어의 안내 문구를, 아니면 서버 메시지를 그대로 쓴다.
+function hnErrorText(res) {
+    const byCode = {
+        PREVIEW_FAILED: HN_I18N.previewFailed
+    };
+    return byCode[res.code] || HN_I18N.errorPrefix + (res.message || '');
+}
+
+let hnResultTimer = null;
+
 function hnShowResult(success, message) {
     const section = document.getElementById('hnResultSection');
     const content = document.getElementById('hnResultContent');
@@ -287,7 +279,13 @@ function hnShowResult(success, message) {
     section.classList.remove('hidden');
     content.textContent = message;
     content.style.color = success ? 'var(--success-color)' : 'var(--danger-color)';
-    setTimeout(() => section.classList.add('hidden'), 3500);
+    clearTimeout(hnResultTimer);
+    if (success) {
+        hnResultTimer = setTimeout(() => section.classList.add('hidden'), 3500);
+    } else {
+        // 실패 안내는 읽고 조치할 수 있게 다음 결과가 나올 때까지 남겨 둔다.
+        section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
 }
 
 function hnSetLoading(btn, loading) {
