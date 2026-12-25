@@ -4,6 +4,7 @@ import com.ifonly.museagent.client.EchoErrorMapper;
 import com.ifonly.museagent.client.EchoServerClient;
 import com.ifonly.museagent.dao.EchoNoteMessageDao;
 import com.ifonly.museagent.dto.EchoNoteMessageDto;
+import com.ifonly.museagent.exception.EchoNoteActionException;
 import com.ifonly.museagent.util.RecipientHashUtil;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -20,7 +21,7 @@ import org.springframework.stereotype.Service;
  *
  * <ul>
  *   <li>메시지 CRUD (작성/조회/수정/삭제)
- *   <li>AI 프리뷰 생성 ({@link EchoNotePreviewGenerator} 의 stub 호출)
+ *   <li>AI 프리뷰 생성 ({@link EchoNotePreviewGenerator})
  *   <li>마침 처리 ({@code DRAFT} → {@code READY}). Phase 3 의 스케줄러가 {@code READY} 인 항목을 발송 대상으로 선정
  * </ul>
  *
@@ -120,21 +121,32 @@ public class EchoNoteMessageService {
   }
 
   /**
-   * AI 프리뷰 생성/재생성 (Phase 1 stub).
+   * AI 프리뷰 생성/재생성.
    *
-   * <p>현재 보관된 {@code originalMessage} 와 {@code locale} 을 stub 가공기에 넣어 결과를 {@code
-   * aiGeneratedMessage} 에 저장. status 는 변경하지 않음 (편집 단계는 PREVIEW 라는 별도 상태 없이 ai_generated_message 의
-   * 존재 여부로 표현).
+   * <p>현재 보관된 {@code originalMessage} 와 {@code locale} 로 가공본을 받아 {@code aiGeneratedMessage} 에 저장.
+   * status 는 변경하지 않음 (편집 단계는 PREVIEW 라는 별도 상태 없이 ai_generated_message 의 존재 여부로 표현).
+   *
+   * <p>실패하면 아무것도 저장하지 않고 {@link EchoNoteActionException} 을 던진다 — 전에 있던 가공본 (또는 빈 상태) 이 그대로 남는다.
    */
   public EchoNoteMessageDto generatePreview(Long id) {
     EchoNoteMessageDto existing = getById(id);
     if ("SENT".equals(existing.getStatus())) {
       throw new IllegalStateException("이미 발송된 메시지의 프리뷰는 다시 만들 수 없어요.");
     }
-    String preview = previewGenerator.generate(existing.getOriginalMessage(), existing.getLocale());
-    existing.setAiGeneratedMessage(preview);
+    EchoNotePreviewGenerator.PreviewResult preview =
+        previewGenerator.generate(existing.getOriginalMessage(), existing.getLocale());
+    if (preview.failed()) {
+      log.warn(
+          "Echo-note preview failed, stored text unchanged: id={}, reason={}",
+          id,
+          preview.failureReason());
+      throw new EchoNoteActionException(
+          EchoNoteActionException.Code.PREVIEW_FAILED,
+          "프리뷰를 만들지 못했어요. 저장된 내용은 바뀌지 않았어요. echo 연결 설정을 확인하고 다시 시도해주세요.");
+    }
+    existing.setAiGeneratedMessage(preview.text());
     EchoNoteMessageDto updated = dao.update(existing);
-    log.info("Echo-note preview generated (stub): id={}", updated.getId());
+    log.info("Echo-note preview generated: id={}", updated.getId());
     return updated;
   }
 
@@ -146,12 +158,12 @@ public class EchoNoteMessageService {
    *
    * @param originalMessage 원본 메시지 (필수)
    * @param locale ko/en/ja
-   * @return 가공본 + stub 여부 + 폴백 사유
+   * @return 가공본, 또는 실패 여부와 사유
    */
   public EchoNotePreviewGenerator.PreviewResult previewOnly(String originalMessage, String locale) {
     String body = validateMessage(originalMessage);
     String safeLocale = locale != null ? locale : "ko";
-    return previewGenerator.generateDetailed(body, safeLocale);
+    return previewGenerator.generate(body, safeLocale);
   }
 
   /**
@@ -172,6 +184,7 @@ public class EchoNoteMessageService {
     if (existing.getAiGeneratedMessage() == null || existing.getAiGeneratedMessage().isBlank()) {
       throw new IllegalStateException("프리뷰를 먼저 만들어주세요.");
     }
+    rejectStoredNotice(existing);
     existing.setStatus("READY");
     existing.setScheduledAt(generateRandomScheduledAt());
     EchoNoteMessageDto updated = dao.update(existing);
@@ -232,6 +245,7 @@ public class EchoNoteMessageService {
     if (existing.getAiGeneratedMessage() == null || existing.getAiGeneratedMessage().isBlank()) {
       throw new IllegalStateException("프리뷰가 없어요. 먼저 프리뷰를 만들어주세요.");
     }
+    rejectStoredNotice(existing);
 
     Map<String, Object> result;
     try {
@@ -265,6 +279,23 @@ public class EchoNoteMessageService {
         id,
         recipientHashUtil.hashEmail(existing.getRecipientEmail()));
     return updated;
+  }
+
+  /**
+   * 예약 시각이 됐지만 가공본 자리에 실패 안내문이 있는 메시지를 보내지 않고 초안으로 돌려둔다.
+   *
+   * <p>READY 에서 빠지므로 스케줄러가 매시간 다시 집어 들지 않는다. {@code scheduledAt} 은 일부러 남겨 화면이 "보내지 못한 메시지" 로 안내할 수
+   * 있게 한다 ({@link EchoNoteMessageDto#isHeldFromSending}). 본문은 바꾸지 않으며, 사용자가 가공본을 고친 뒤 다시 마침하면 새로
+   * 예약된다.
+   */
+  public void holdBlockedByNotice(Long id) {
+    EchoNoteMessageDto existing = getById(id);
+    if (!"READY".equals(existing.getStatus()) || !existing.isBlockedByNotice()) {
+      return;
+    }
+    existing.setStatus("DRAFT");
+    dao.update(existing);
+    log.warn("Echo-note message held, stored preview is a failure notice: id={}", id);
   }
 
   public boolean delete(Long id) {
@@ -306,6 +337,15 @@ public class EchoNoteMessageService {
   // ---------------------------------------------------------------------------
   // 검증 헬퍼
   // ---------------------------------------------------------------------------
+
+  private void rejectStoredNotice(EchoNoteMessageDto message) {
+    if (message.isBlockedByNotice()) {
+      throw new EchoNoteActionException(
+          EchoNoteActionException.Code.STORED_NOTICE,
+          "프리뷰 자리에 실패 안내문이 들어 있어서 마침하거나 보낼 수 없어요. "
+              + "[프리뷰 생성]을 다시 누르거나 [수정]에서 프리뷰를 직접 써주세요. 원본 메시지는 그대로 있어요.");
+    }
+  }
 
   private String normalizeEmail(String email) {
     if (email == null) {

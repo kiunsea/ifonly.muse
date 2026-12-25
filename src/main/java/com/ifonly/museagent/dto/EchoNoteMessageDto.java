@@ -1,5 +1,6 @@
 package com.ifonly.museagent.dto;
 
+import com.ifonly.museagent.util.EchoNotePreviewNotice;
 import java.time.LocalDateTime;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -37,4 +38,14 @@ public class EchoNoteMessageDto {
   private LocalDateTime sentAt;
   private LocalDateTime createdAt;
   private LocalDateTime updatedAt;
+
+  /** 아직 발송되지 않았고, 가공본 자리에 프리뷰 실패 안내문이 들어 있어 마침·발송할 수 없는 메시지인지. */
+  public boolean isBlockedByNotice() {
+    return !"SENT".equals(status) && EchoNotePreviewNotice.matches(aiGeneratedMessage);
+  }
+
+  /** 예약 시각이 됐지만 보내지 않고 초안으로 돌려둔 메시지인지. 사용자가 직접 되돌린 초안은 {@code scheduledAt} 이 비어 있으므로 구분된다. */
+  public boolean isHeldFromSending() {
+    return "DRAFT".equals(status) && scheduledAt != null;
+  }
 }

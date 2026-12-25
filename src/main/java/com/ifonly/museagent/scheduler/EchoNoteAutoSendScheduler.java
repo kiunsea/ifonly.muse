@@ -24,6 +24,8 @@ import org.springframework.stereotype.Component;
  *       시점이 자연스럽게 분산
  *   <li>실패 처리 — {@link EchoNoteMessageService#sendViaEcho} 가 IllegalStateException 을 던지면 잡아서 로그만
  *       남기고 status 유지 → 다음 시간에 재시도. 영구 실패 가능성 있는 메시지는 운영 관찰 후 수동 정리
+ *   <li>실패 안내문 — 가공본 자리에 프리뷰 실패 안내문이 저장된 메시지는 발송하지 않고 초안으로 돌려둔다 ({@link
+ *       EchoNoteMessageService#holdBlockedByNotice}). 저절로 풀리지 않는 상태라 재시도하지 않음
  *   <li>중복 방지 — {@link EchoNoteMessageService#sendViaEcho} 내부에서 status==READY 검증. 동시에 두 스케줄러 인스턴스가
  *       실행되더라도 첫 번째가 status=SENT 로 바꾸면 두 번째는 IllegalStateException 발생
  *   <li>스케줄 정확도 — 사용자에게는 정확한 일자를 노출하지 않음. 매시간 ± 처리 지연 정도의 오차는 정책상 허용 (실제로 어느 시각에 도착했는지가 사용자 통제
@@ -70,8 +72,14 @@ public class EchoNoteAutoSendScheduler {
     log.info("Echo-note auto-send 시작: {}건 처리 예정", due.size());
     int sent = 0;
     int failed = 0;
+    int held = 0;
     for (EchoNoteMessageDto m : due) {
       try {
+        if (m.isBlockedByNotice()) {
+          messageService.holdBlockedByNotice(m.getId());
+          held++;
+          continue;
+        }
         messageService.sendViaEcho(m.getId());
         sent++;
         log.info("Echo-note auto-send 성공: id={}", m.getId());
@@ -83,6 +91,11 @@ public class EchoNoteAutoSendScheduler {
             e.getMessage());
       }
     }
-    log.info("Echo-note auto-send 완료: sent={}, failed={}, total={}", sent, failed, due.size());
+    log.info(
+        "Echo-note auto-send 완료: sent={}, failed={}, held={}, total={}",
+        sent,
+        failed,
+        held,
+        due.size());
   }
 }
