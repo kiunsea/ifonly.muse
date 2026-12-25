@@ -55,6 +55,20 @@ class EchoNoteAutoSendSchedulerTest {
   }
 
   @Test
+  @DisplayName("should hold a notice whose header was removed")
+  void testNoticeWithoutHeaderIsHeld() {
+    String text =
+        "Hello\n\n"
+            + "— (echo-server not reached; this is a local stub. Configure credentials or retry.)";
+    when(dao.findReadyDueForSending(any())).thenReturn(List.of(due(1L, text)));
+
+    scheduler.runHourly();
+
+    verify(messageService).holdBlockedByNotice(1L);
+    verify(messageService, never()).sendViaEcho(1L);
+  }
+
+  @Test
   @DisplayName("should go on with the next message when holding one fails")
   void testHoldFailureDoesNotStopTheRun() {
     when(dao.findReadyDueForSending(any()))

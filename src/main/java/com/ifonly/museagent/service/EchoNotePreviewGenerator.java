@@ -2,6 +2,7 @@ package com.ifonly.museagent.service;
 
 import com.ifonly.museagent.client.EchoServerClient;
 import com.ifonly.museagent.exception.EchoServerConnectionException;
+import com.ifonly.museagent.util.EchoNotePreviewNotice;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,6 +54,11 @@ public class EchoNotePreviewGenerator {
       Map<String, Object> response =
           echoServerClient.generateEchoNotePreview(null, originalMessage, locale);
       Object aiGenerated = response == null ? null : response.get("aiGeneratedMessage");
+      if (aiGenerated instanceof String s && EchoNotePreviewNotice.matches(s)) {
+        // 예전 서버는 가공하지 못하면 고정 문장을 정상 응답으로 돌려준다.
+        log.warn("Echo echo-note preview returned a fixed sentence instead of a refined text");
+        return PreviewResult.failure("echo 가공 실패");
+      }
       if (aiGenerated instanceof String s && !s.isBlank()) {
         return PreviewResult.success(s);
       }

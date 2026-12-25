@@ -44,6 +44,10 @@ class EchoNoteMessageServiceTest {
   private static final String GOOD_TEXT = "가공된 글";
   private static final String NOTICE_TEXT =
       "[stub 폴백 — echo 미연결] 시스템을 통해 조용한 마음이 도착했어요.\n\n" + ORIGINAL;
+  private static final String NOTICE_WITHOUT_HEADER =
+      ORIGINAL + "\n\n— (echo-server 와 연결되지 않아 로컬 stub 으로 표시됐어요. 자격증명 설정 또는 재시도를 확인해주세요.)";
+  private static final String SERVER_SENTENCE =
+      "당신을 기억하는 어느분께서 당신께 마음을 전합니다. 메세지 원문을 그대로 전하지 못하는 점 양해해주시고, 원문이 궁금하시다면 에코 서비스를 방문해주세요.";
   private static final LocalDateTime SCHEDULED_AT = LocalDateTime.of(2026, 9, 1, 10, 30);
 
   @Mock private EchoNoteMessageDao dao;
@@ -158,6 +162,32 @@ class EchoNoteMessageServiceTest {
 
     assertUnchanged(message, "READY", SCHEDULED_AT);
     verifyNoInteractions(echoServerClient);
+  }
+
+  @Test
+  @DisplayName("should refuse a notice whose header was removed and an older server's sentence")
+  void testBlocksRemnantsAndServerSentence() {
+    for (String text : new String[] {NOTICE_WITHOUT_HEADER, SERVER_SENTENCE}) {
+      EchoNoteMessageDto draft = stored("DRAFT", text, null);
+      assertBlocked(() -> service.finalizeMessage(ID), Code.STORED_NOTICE);
+      assertUnchanged(draft, text, "DRAFT", null);
+
+      EchoNoteMessageDto ready = stored("READY", text, SCHEDULED_AT);
+      assertBlocked(() -> service.sendViaEcho(ID), Code.STORED_NOTICE);
+      assertUnchanged(ready, text, "READY", SCHEDULED_AT);
+    }
+    verifyNoInteractions(echoServerClient);
+  }
+
+  @Test
+  @DisplayName("should keep the earlier text when an older server returns its fixed sentence")
+  void testFixedServerSentenceIsNotStored() {
+    EchoNoteMessageDto message = stored("READY", GOOD_TEXT, SCHEDULED_AT);
+    echoPreviewReturns(SERVER_SENTENCE);
+
+    assertBlocked(() -> service.generatePreview(ID), Code.PREVIEW_FAILED);
+
+    assertUnchanged(message, GOOD_TEXT, "READY", SCHEDULED_AT);
   }
 
   @Test

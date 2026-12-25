@@ -283,6 +283,7 @@
             </div>
             <div class="form-group">
                 <label for="hnEditPreview" class="form-label" th:text="#{page.echo_note.label.preview_text}">프리뷰 (편집 가능)</label>
+                <p id="hnEditNoticeHint" class="en-stub-note hidden" style="margin: 0 0 8px;" th:text="#{page.echo_note.help.preview_edit_notice}">프리뷰 자리에 실패 안내문이 들어 있어서, 대신 원본 메시지를 채워 두었어요. 저장하면 이 글이 받는 분께 보낼 글이 돼요. 저장하기 전에는 아무것도 바뀌지 않아요.</p>
                 <textarea id="hnEditPreview" class="en-textarea" rows="6"></textarea>
                 <small class="form-help" style="color: var(--text-secondary);" th:text="#{page.echo_note.help.preview_edit}">발송 직전에 한 번 더 다듬을 수 있어요.</small>
             </div>

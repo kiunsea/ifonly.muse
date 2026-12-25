@@ -71,6 +71,19 @@ class EchoNotePreviewGeneratorTest {
     assertFailureWithoutText(generator.generate(ORIGINAL, "ja"));
   }
 
+  @Test
+  @DisplayName("should report failure when an older server returns its fixed sentence")
+  void testFixedServerSentence() {
+    when(echoServerClient.generateEchoNotePreview(null, ORIGINAL, "ko"))
+        .thenReturn(
+            Map.of(
+                "aiGeneratedMessage",
+                "당신을 기억하는 어느분께서 당신께 마음을 전합니다. 메세지 원문을 그대로 전하지 못하는 점 양해해주시고, "
+                    + "원문이 궁금하시다면 에코 서비스를 방문해주세요."));
+
+    assertFailureWithoutText(generator.generate(ORIGINAL, "ko"));
+  }
+
   private void assertFailureWithoutText(PreviewResult result) {
     assertThat(result.failed()).isTrue();
     assertThat(result.text()).isNull();

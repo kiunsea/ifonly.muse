@@ -3,7 +3,10 @@ package com.ifonly.museagent.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ifonly.museagent.config.EchoUrlWhitelist;
+import com.ifonly.museagent.dto.EchoNoteMessageDto;
 import com.ifonly.museagent.exception.EchoNoteActionException;
 import com.ifonly.museagent.service.ChangelogVersionService;
 import com.ifonly.museagent.service.EchoContinuationExchangeService;
@@ -68,6 +71,24 @@ class EchoNoteMessageControllerTest {
     Map<String, Object> body = controller.generatePreview(1L).getBody();
 
     assertThat(body).containsEntry("success", false).doesNotContainKey("code");
+  }
+
+  @Test
+  @DisplayName("should tell the edit window that the stored preview is a notice")
+  void testBlockedFlagInResponse() {
+    EchoNoteMessageDto message =
+        EchoNoteMessageDto.builder()
+            .id(1L)
+            .originalMessage("잘 지내고 있니")
+            .aiGeneratedMessage("[stub 폴백 — echo 미연결] 시스템을 통해 조용한 마음이 도착했어요.")
+            .status("DRAFT")
+            .build();
+    when(service.getById(1L)).thenReturn(message);
+
+    JsonNode data = new ObjectMapper().valueToTree(controller.get(1L).getBody()).get("data");
+
+    assertThat(data.get("blockedByNotice").asBoolean()).isTrue();
+    assertThat(data.get("originalMessage").asText()).isEqualTo("잘 지내고 있니");
   }
 
   @Test

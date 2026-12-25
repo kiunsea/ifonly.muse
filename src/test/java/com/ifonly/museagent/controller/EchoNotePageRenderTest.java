@@ -117,6 +117,8 @@ class EchoNotePageRenderTest {
 
     assertThat(page).doesNotContainPattern("\\?\\?[\\w.]+\\?\\?");
     assertThat(page).contains("<html").contains("</html>");
+    assertThat(HtmlUtils.htmlUnescape(page))
+        .contains(">" + text(texts, "page.echo_note.help.preview_edit_notice") + "</p>");
     assertRow(page, texts, "draft@example.com", "en-badge-has-preview", BADGE_READY, null);
     assertRow(page, texts, "no-preview@example.com", "en-badge-no-preview", BADGE_ABSENT, null);
     assertRow(page, texts, "notice@example.com", "en-badge-no-preview", BADGE_NOTICE, HINT_NOTICE);

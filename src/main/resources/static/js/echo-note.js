@@ -215,7 +215,9 @@ async function hnOpenEdit(id) {
         document.getElementById('hnEditId').value = m.id;
         document.getElementById('hnEditRecipient').value = m.recipientEmail || '';
         document.getElementById('hnEditOriginal').value = m.originalMessage || '';
-        document.getElementById('hnEditPreview').value = m.aiGeneratedMessage || '';
+        // 프리뷰 자리에 실패 안내문이 있으면 안내문 대신 원본으로 연다. 저장하기 전에는 아무것도 바뀌지 않는다.
+        document.getElementById('hnEditPreview').value = (m.blockedByNotice ? m.originalMessage : m.aiGeneratedMessage) || '';
+        document.getElementById('hnEditNoticeHint').classList.toggle('hidden', !m.blockedByNotice);
         document.getElementById('hnEditBackdrop').classList.add('open');
     } catch (e) {
         hnShowResult(false, HN_I18N.errorPrefix + e.message);
