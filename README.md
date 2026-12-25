@@ -81,7 +81,7 @@ echo 서비스 자체는 본 repo 의 일부가 아니며, if-only 운영팀에�
 
 향후 echo 운영팀이 `/v1/` prefix 를 도입하면, 새 muse 릴리즈가 `application.yml` 의 path / version 만 갱신하여 대응합니다 — 코드 변경 없이 호환 매트릭스가 한 줄 추가되는 형태로 진화합니다.
 
-호환되지 않는 응답을 받을 경우 `ifonly.muse` 는 해당 echo 의존 기능 (Echo Note, Alive-Check) 을 stub fallback 으로 처리하고 사용자에게 안내를 표시합니다. 에이전트 단독 기능 (휴지통 수동 관리·cleanup 경로 등록·태스크 이력 조회·자체 설정) 은 영향 없이 동작합니다.
+호환되지 않는 응답을 받을 경우 `ifonly.muse` 는 해당 echo 의존 기능 (Echo Note, Alive-Check) 을 실패로 처리하고 사용자에게 안내를 표시합니다. 에이전트 단독 기능 (휴지통 수동 관리·cleanup 경로 등록·태스크 이력 조회·자체 설정) 은 영향 없이 동작합니다.
 
 ---
 

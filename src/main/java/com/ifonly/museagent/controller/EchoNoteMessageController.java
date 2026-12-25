@@ -1,6 +1,7 @@
 package com.ifonly.museagent.controller;
 
 import com.ifonly.museagent.dto.EchoNoteMessageDto;
+import com.ifonly.museagent.exception.EchoNoteActionException;
 import com.ifonly.museagent.service.ChangelogVersionService;
 import com.ifonly.museagent.service.EchoContinuationExchangeService;
 import com.ifonly.museagent.service.EchoCredentialUpdater;
@@ -238,7 +239,7 @@ public class EchoNoteMessageController {
   /**
    * 작성 form 의 인라인 미리보기 — DB 저장 없이 가공본만 반환. 사용자가 보관 결정 *전*에 "어떻게 가공될지" 미리 확인할 수 있게 하는 흐름.
    *
-   * <p>응답에 {@code stubFallback=true} 면 echo 와 연결 안 된 상태이므로 UI 가 안내 배너 + [다시 시도] 버튼을 노출.
+   * <p>응답에 {@code failed=true} 면 가공본을 만들지 못한 상태이므로 UI 가 안내 배너 + [다시 시도] 버튼을 노출.
    */
   @PostMapping("/api/echo-note-messages/preview-only")
   @ResponseBody
@@ -249,8 +250,8 @@ public class EchoNoteMessageController {
           service.previewOnly(body.get("originalMessage"), body.getOrDefault("locale", "ko"));
       result.put("success", true);
       result.put("preview", preview.text());
-      result.put("stubFallback", preview.stubFallback());
-      result.put("fallbackReason", preview.fallbackReason());
+      result.put("failed", preview.failed());
+      result.put("failureReason", preview.failureReason());
       return ResponseEntity.ok(result);
     } catch (IllegalArgumentException e) {
       return badRequestResponse(e);
@@ -334,6 +335,9 @@ public class EchoNoteMessageController {
     Map<String, Object> r = new HashMap<>();
     r.put("success", false);
     r.put("message", e.getMessage());
+    if (e instanceof EchoNoteActionException actionException) {
+      r.put("code", actionException.getCode().name());
+    }
     return ResponseEntity.ok(r);
   }
 
