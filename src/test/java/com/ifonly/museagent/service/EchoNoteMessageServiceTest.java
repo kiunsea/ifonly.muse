@@ -207,6 +207,19 @@ class EchoNoteMessageServiceTest {
   }
 
   @Test
+  @DisplayName("should clear the schedule when a member reverts, so it is not taken for a held one")
+  void testRevertClearsSchedule() {
+    EchoNoteMessageDto message = stored("READY", GOOD_TEXT, SCHEDULED_AT);
+
+    service.revertToDraft(ID);
+
+    assertThat(message.getStatus()).isEqualTo("DRAFT");
+    assertThat(message.getScheduledAt()).isNull();
+    assertThat(message.isHeldFromSending()).isFalse();
+    verify(dao).update(message);
+  }
+
+  @Test
   @DisplayName("should let a stored notice be replaced by hand and finalized without echo")
   void testRecoverByEditing() {
     EchoNoteMessageDto message = stored("DRAFT", NOTICE_TEXT, null);

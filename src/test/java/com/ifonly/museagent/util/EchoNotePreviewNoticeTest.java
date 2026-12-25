@@ -21,8 +21,7 @@ class EchoNotePreviewNoticeTest {
       assertThat(EchoNotePreviewNotice.matches("[stub 폴백 — " + reason + "] 시스템을 통해")).isTrue();
       assertThat(EchoNotePreviewNotice.matches("[stub fallback — " + reason + "] A quiet note"))
           .isTrue();
-      assertThat(EchoNotePreviewNotice.matches("[stub フォールバック — " + reason + "] システムから"))
-          .isTrue();
+      assertThat(EchoNotePreviewNotice.matches("[stub フォールバック — " + reason + "] システムから")).isTrue();
     }
   }
 
