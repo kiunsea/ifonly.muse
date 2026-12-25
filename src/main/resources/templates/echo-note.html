@@ -41,6 +41,7 @@
         .en-welcome-banner h2 { color: var(--success-color); }
         .en-welcome-error { background: rgba(220, 53, 69, 0.06); border-left: 4px solid var(--danger-color); }
         .en-welcome-error h2 { color: var(--danger-color); }
+        .en-preview-hint { display: block; margin-top: 6px; max-width: 280px; font-size: 0.78rem; line-height: 1.5; color: var(--text-secondary); }
         .en-warning { color: var(--warning-color); font-weight: 600; margin-top: 8px; }
     </style>
 </head>
@@ -234,8 +235,12 @@
                             </td>
                             <td>
                                 <span class="en-badge"
-                                      th:classappend="${m.aiGeneratedMessage != null} ? 'en-badge-has-preview' : 'en-badge-no-preview'"
-                                      th:text="${m.aiGeneratedMessage != null} ? #{page.echo_note.preview.ready} : #{page.echo_note.preview.absent}"></span>
+                                      th:classappend="${m.aiGeneratedMessage != null and !m.blockedByNotice} ? 'en-badge-has-preview' : 'en-badge-no-preview'"
+                                      th:text="${m.blockedByNotice} ? #{page.echo_note.preview.notice} : (${m.aiGeneratedMessage != null} ? #{page.echo_note.preview.ready} : #{page.echo_note.preview.absent})"></span>
+                                <!-- 가공본 자리에 실패 안내문이 저장된 메시지: 보낼 수 없는 까닭과 고치는 방법 -->
+                                <small th:if="${m.blockedByNotice and !m.heldFromSending}" class="en-preview-hint" th:text="#{page.echo_note.preview.notice.hint}"></small>
+                                <small th:if="${m.blockedByNotice and m.heldFromSending}" class="en-preview-hint" th:text="#{page.echo_note.preview.notice.held}"></small>
+                                <small th:if="${!m.blockedByNotice and m.heldFromSending}" class="en-preview-hint" th:text="#{page.echo_note.preview.held.ready_again}"></small>
                             </td>
                             <td>
                                 <div class="en-actions">
@@ -299,6 +304,7 @@
             created: /*[[#{page.echo_note.msg.created}]]*/ '메시지가 보관함에 저장되었어요.',
             previewGenerated: /*[[#{page.echo_note.msg.preview_generated}]]*/ '프리뷰가 생성되었어요.',
             previewFailed: /*[[#{page.echo_note.msg.preview_failed}]]*/ '프리뷰를 만들지 못했어요. 저장된 내용은 바뀌지 않았어요. echo 연결 설정을 확인하고 다시 시도해주세요.',
+            storedNotice: /*[[#{page.echo_note.preview.notice.hint}]]*/ '프리뷰 자리에 실패 안내문이 들어 있어서 마침하거나 보낼 수 없어요. [프리뷰 생성]을 다시 누르거나 [수정]에서 프리뷰를 직접 써주세요. 원본 메시지는 그대로 있어요.',
             finalized: /*[[#{page.echo_note.msg.finalized}]]*/ '마침 처리되었어요.',
             reverted: /*[[#{page.echo_note.msg.reverted}]]*/ '초안으로 되돌렸어요.',
             deleted: /*[[#{page.echo_note.msg.deleted}]]*/ '삭제되었어요.',

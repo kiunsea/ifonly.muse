@@ -42,6 +42,8 @@ class EchoNoteMessageServiceTest {
   private static final Long ID = 1L;
   private static final String ORIGINAL = "잘 지내고 있니";
   private static final String GOOD_TEXT = "가공된 글";
+  private static final String NOTICE_TEXT =
+      "[stub 폴백 — echo 미연결] 시스템을 통해 조용한 마음이 도착했어요.\n\n" + ORIGINAL;
   private static final LocalDateTime SCHEDULED_AT = LocalDateTime.of(2026, 9, 1, 10, 30);
 
   @Mock private EchoNoteMessageDao dao;
@@ -137,6 +139,95 @@ class EchoNoteMessageServiceTest {
     verifyNoInteractions(echoServerClient);
   }
 
+  @Test
+  @DisplayName("should refuse to finalize a stored notice and leave the message as it was")
+  void testFinalizeBlocksStoredNotice() {
+    EchoNoteMessageDto message = stored("DRAFT", NOTICE_TEXT, null);
+
+    assertBlocked(() -> service.finalizeMessage(ID), Code.STORED_NOTICE);
+
+    assertUnchanged(message, "DRAFT", null);
+  }
+
+  @Test
+  @DisplayName("should refuse to send a stored notice and leave the message as it was")
+  void testSendBlocksStoredNotice() {
+    EchoNoteMessageDto message = stored("READY", NOTICE_TEXT, SCHEDULED_AT);
+
+    assertBlocked(() -> service.sendViaEcho(ID), Code.STORED_NOTICE);
+
+    assertUnchanged(message, "READY", SCHEDULED_AT);
+    verifyNoInteractions(echoServerClient);
+  }
+
+  @Test
+  @DisplayName("should hold a due stored notice as a draft and keep both texts")
+  void testHoldStoredNotice() {
+    EchoNoteMessageDto message = stored("READY", NOTICE_TEXT, SCHEDULED_AT);
+
+    service.holdBlockedByNotice(ID);
+
+    assertThat(message.getStatus()).isEqualTo("DRAFT");
+    assertThat(message.isHeldFromSending()).isTrue();
+    assertThat(message.getOriginalMessage()).isEqualTo(ORIGINAL);
+    assertThat(message.getAiGeneratedMessage()).isEqualTo(NOTICE_TEXT);
+    verify(dao).update(message);
+    verifyNoInteractions(echoServerClient);
+  }
+
+  @Test
+  @DisplayName("should not hold a message that was repaired in the meantime")
+  void testHoldSkipsRepairedMessage() {
+    EchoNoteMessageDto message = stored("READY", GOOD_TEXT, SCHEDULED_AT);
+
+    service.holdBlockedByNotice(ID);
+
+    assertUnchanged(message, GOOD_TEXT, "READY", SCHEDULED_AT);
+  }
+
+  @Test
+  @DisplayName("should let a held message be finalized and sent after a new preview")
+  void testRecoverByNewPreview() {
+    EchoNoteMessageDto message = stored("READY", NOTICE_TEXT, SCHEDULED_AT);
+    service.holdBlockedByNotice(ID);
+    echoPreviewReturns(GOOD_TEXT);
+    when(echoServerClient.sendEchoNote("someone@example.com", GOOD_TEXT, "ko"))
+        .thenReturn(Map.of("status", "sent"));
+
+    service.generatePreview(ID);
+    assertThat(message.isBlockedByNotice()).isFalse();
+    assertThat(message.isHeldFromSending()).isTrue();
+
+    service.finalizeMessage(ID);
+    assertThat(message.isHeldFromSending()).isFalse();
+    assertThat(message.getScheduledAt()).isAfter(LocalDateTime.now());
+
+    service.sendViaEcho(ID);
+    assertThat(message.getStatus()).isEqualTo("SENT");
+  }
+
+  @Test
+  @DisplayName("should let a stored notice be replaced by hand and finalized without echo")
+  void testRecoverByEditing() {
+    EchoNoteMessageDto message = stored("DRAFT", NOTICE_TEXT, null);
+
+    service.update(ID, null, null, "직접 쓴 글");
+    service.finalizeMessage(ID);
+
+    assertThat(message.getStatus()).isEqualTo("READY");
+    assertThat(message.getAiGeneratedMessage()).isEqualTo("직접 쓴 글");
+    assertThat(message.getOriginalMessage()).isEqualTo(ORIGINAL);
+    verifyNoInteractions(echoServerClient);
+  }
+
+  @Test
+  @DisplayName("should finalize a member's own text that merely resembles the notice")
+  void testSimilarTextIsNotBlocked() {
+    stored("DRAFT", "[stub] 이건 내가 붙인 제목이야", null);
+
+    assertThat(service.finalizeMessage(ID).getStatus()).isEqualTo("READY");
+  }
+
   // ---------------------------------------------------------------------------
   // 헬퍼
   // ---------------------------------------------------------------------------
@@ -164,6 +255,20 @@ class EchoNoteMessageServiceTest {
   private void echoPreviewReturns(String text) {
     when(echoServerClient.generateEchoNotePreview(isNull(), anyString(), anyString()))
         .thenReturn(Map.of("aiGeneratedMessage", text));
+  }
+
+  private void assertUnchanged(
+      EchoNoteMessageDto message, String status, LocalDateTime scheduledAt) {
+    assertUnchanged(message, NOTICE_TEXT, status, scheduledAt);
+  }
+
+  private void assertUnchanged(
+      EchoNoteMessageDto message, String text, String status, LocalDateTime scheduledAt) {
+    assertThat(message.getOriginalMessage()).isEqualTo(ORIGINAL);
+    assertThat(message.getAiGeneratedMessage()).isEqualTo(text);
+    assertThat(message.getStatus()).isEqualTo(status);
+    assertThat(message.getScheduledAt()).isEqualTo(scheduledAt);
+    verify(dao, never()).update(any());
   }
 
   private void assertBlocked(Runnable action, Code code) {

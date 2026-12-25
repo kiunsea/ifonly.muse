@@ -184,6 +184,7 @@ public class EchoNoteMessageService {
     if (existing.getAiGeneratedMessage() == null || existing.getAiGeneratedMessage().isBlank()) {
       throw new IllegalStateException("프리뷰를 먼저 만들어주세요.");
     }
+    rejectStoredNotice(existing);
     existing.setStatus("READY");
     existing.setScheduledAt(generateRandomScheduledAt());
     EchoNoteMessageDto updated = dao.update(existing);
@@ -244,6 +245,7 @@ public class EchoNoteMessageService {
     if (existing.getAiGeneratedMessage() == null || existing.getAiGeneratedMessage().isBlank()) {
       throw new IllegalStateException("프리뷰가 없어요. 먼저 프리뷰를 만들어주세요.");
     }
+    rejectStoredNotice(existing);
 
     Map<String, Object> result;
     try {
@@ -277,6 +279,23 @@ public class EchoNoteMessageService {
         id,
         recipientHashUtil.hashEmail(existing.getRecipientEmail()));
     return updated;
+  }
+
+  /**
+   * 예약 시각이 됐지만 가공본 자리에 실패 안내문이 있는 메시지를 보내지 않고 초안으로 돌려둔다.
+   *
+   * <p>READY 에서 빠지므로 스케줄러가 매시간 다시 집어 들지 않는다. {@code scheduledAt} 은 일부러 남겨 화면이 "보내지 못한 메시지" 로 안내할 수
+   * 있게 한다 ({@link EchoNoteMessageDto#isHeldFromSending}). 본문은 바꾸지 않으며, 사용자가 가공본을 고친 뒤 다시 마침하면 새로
+   * 예약된다.
+   */
+  public void holdBlockedByNotice(Long id) {
+    EchoNoteMessageDto existing = getById(id);
+    if (!"READY".equals(existing.getStatus()) || !existing.isBlockedByNotice()) {
+      return;
+    }
+    existing.setStatus("DRAFT");
+    dao.update(existing);
+    log.warn("Echo-note message held, stored preview is a failure notice: id={}", id);
   }
 
   public boolean delete(Long id) {
@@ -318,6 +337,15 @@ public class EchoNoteMessageService {
   // ---------------------------------------------------------------------------
   // 검증 헬퍼
   // ---------------------------------------------------------------------------
+
+  private void rejectStoredNotice(EchoNoteMessageDto message) {
+    if (message.isBlockedByNotice()) {
+      throw new EchoNoteActionException(
+          EchoNoteActionException.Code.STORED_NOTICE,
+          "프리뷰 자리에 실패 안내문이 들어 있어서 마침하거나 보낼 수 없어요. "
+              + "[프리뷰 생성]을 다시 누르거나 [수정]에서 프리뷰를 직접 써주세요. 원본 메시지는 그대로 있어요.");
+    }
+  }
 
   private String normalizeEmail(String email) {
     if (email == null) {

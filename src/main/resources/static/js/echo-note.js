@@ -151,7 +151,7 @@ async function hnFinalize(id) {
             hnShowResult(true, HN_I18N.finalized);
             setTimeout(() => window.location.reload(), 700);
         } else {
-            hnShowResult(false, HN_I18N.errorPrefix + (res.message || ''));
+            hnShowResult(false, hnErrorText(res));
         }
     } catch (e) {
         hnShowResult(false, HN_I18N.errorPrefix + e.message);
@@ -181,7 +181,7 @@ async function hnSendViaEcho(id) {
             hnShowResult(true, HN_I18N.sentViaEcho);
             setTimeout(() => window.location.reload(), 700);
         } else {
-            hnShowResult(false, HN_I18N.errorPrefix + (res.message || ''));
+            hnShowResult(false, hnErrorText(res));
         }
     } catch (e) {
         hnShowResult(false, HN_I18N.errorPrefix + e.message);
@@ -265,7 +265,8 @@ async function hnPost(url, body) {
 // 서버가 사유 코드를 주면 화면 언어의 안내 문구를, 아니면 서버 메시지를 그대로 쓴다.
 function hnErrorText(res) {
     const byCode = {
-        PREVIEW_FAILED: HN_I18N.previewFailed
+        PREVIEW_FAILED: HN_I18N.previewFailed,
+        STORED_NOTICE: HN_I18N.storedNotice
     };
     return byCode[res.code] || HN_I18N.errorPrefix + (res.message || '');
 }
